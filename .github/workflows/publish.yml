@@ -20,7 +20,6 @@ jobs:
       - name: Check and Test
         run: |
           moon update
-          moon install
           moon check --target native
           moon test --target native
       - name: Package Desktop Release
