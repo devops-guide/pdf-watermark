@@ -1,6 +1,6 @@
 name = "devops-guide/pdf-watermark"
 
-version = "1.2.0"
+version = "1.2.1"
 
 import {
   "moonbitlang/async@0.22.7",

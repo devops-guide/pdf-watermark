@@ -11,10 +11,12 @@ import {
   "moonbitlang/core/random",
   "moonbitlang/pdflite",
   "moonbitlang/pdflite/async_io" @pdf_io,
-  "moonbitlang/pdflite/bookmark",
+  "moonbitlang/pdflite/content",
   "moonbitlang/pdflite/content/colour",
-  "moonbitlang/pdflite/date" @pdf_date,
+  "moonbitlang/pdflite/core",
   "moonbitlang/pdflite/geometry",
+  "moonbitlang/pdflite/page",
+  "moonbitlang/pdflite/syntax",
 }
 
 supported_targets = "native"

@@ -6,7 +6,7 @@
   },
   "package": {
     "product_name": "PDF Watermark",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "icons": ["icons/logo.icns", "icons/logo.png"],
     "output": "dist"
   },

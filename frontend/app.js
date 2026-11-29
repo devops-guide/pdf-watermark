@@ -46,6 +46,12 @@ let sourcePdf = null;
 let sourceImage = null;
 let imagePreviewUrl = null;
 let suppressClickUntil = 0;
+let pdfPageSize = { width: 595, height: 842 };
+
+const sheetWrapper = document.querySelector('.sheet-wrapper');
+const sheetEl = document.querySelector('.sheet');
+const measureCanvas = document.createElement('canvas');
+const measureCtx = measureCanvas.getContext('2d');
 
 function announce(message, error = false) {
   statusEl.textContent = message;
@@ -100,31 +106,128 @@ function updateModeVisibility() {
   fields.customRange.disabled = !isCustomRange;
 }
 
+function readFiniteNumber(input, fallback) {
+  const val = input?.valueAsNumber;
+  return Number.isFinite(val) ? val : fallback;
+}
+
+function measureTextStampPts(text, fontSize) {
+  const lines = text.split(/\r?\n/);
+  const hasNonAscii = /[^\x20-\x7e]/.test(text);
+  const fontFamily = hasNonAscii
+    ? '"STHeiti Light", "STHeiti", "PingFang SC", sans-serif'
+    : 'Helvetica, Arial, sans-serif';
+  let maxWidth = 0;
+  if (measureCtx) {
+    measureCtx.font = `400 ${fontSize}px ${fontFamily}`;
+    for (const line of lines) {
+      const w = measureCtx.measureText(line).width;
+      if (w > maxWidth) maxWidth = w;
+    }
+  } else {
+    for (const line of lines) {
+      const w = line.length * fontSize * (hasNonAscii ? 1.0 : 0.6);
+      if (w > maxWidth) maxWidth = w;
+    }
+  }
+  const height = fontSize + Math.max(0, lines.length - 1) * (fontSize * 1.25);
+  return { width: Math.max(1, maxWidth), height: Math.max(1, height) };
+}
+
+function computeLayoutJS({ style, pageWidth, pageHeight, stampWidth, stampHeight, rotate, marginRight, marginBottom }) {
+  const angle = (rotate * Math.PI) / 180;
+  const sin = Math.abs(Math.sin(angle));
+  const cos = Math.abs(Math.cos(angle));
+  const boxW = stampWidth * cos + stampHeight * sin;
+  const boxH = stampWidth * sin + stampHeight * cos;
+  const scaleX = boxW > 0 ? (pageWidth * 0.97) / boxW : 1;
+  const scaleY = boxH > 0 ? (pageHeight * 0.97) / boxH : 1;
+  const scale = Math.min(1, scaleX, scaleY);
+
+  if (style === 'centered') {
+    return {
+      scale,
+      stamps: [{ x: pageWidth / 2, y: pageHeight / 2 }],
+    };
+  }
+
+  const markW = boxW * scale;
+  const markH = boxH * scale;
+  const stepX = markW + marginRight;
+  const stepY = markH + marginBottom;
+  const cols = stepX > 0 ? Math.floor((pageWidth - markW) / stepX) + 1 : 1;
+  const rows = stepY > 0 ? Math.floor((pageHeight - markH) / stepY) + 1 : 1;
+  const safeCols = Math.max(1, Math.min(cols, 100));
+  const safeRows = Math.max(1, Math.min(rows, 100));
+  const firstX = (pageWidth - (safeCols - 1) * stepX) / 2;
+  const firstY = (pageHeight + (safeRows - 1) * stepY) / 2;
+
+  const list = [];
+  for (let r = 0; r < safeRows; r++) {
+    for (let c = 0; c < safeCols; c++) {
+      list.push({
+        x: firstX + c * stepX,
+        y: firstY - r * stepY,
+      });
+    }
+  }
+  return { scale, stamps: list };
+}
+
+function updateSheetAspectRatio() {
+  if (!sheetEl || !sheetWrapper) return;
+  const w = pdfPageSize.width || 595;
+  const h = pdfPageSize.height || 842;
+  sheetEl.style.aspectRatio = `${w} / ${h}`;
+  sheetWrapper.style.maxWidth = w >= h ? '290px' : '220px';
+}
+
 function updatePreview() {
   const imageMode = isImageMode();
-  const opacity = Math.max(0, Math.min(1, fields.opacity.valueAsNumber / 100 || 0));
+  const opacity = Math.max(0, Math.min(1, readFiniteNumber(fields.opacity, 40) / 100));
+  updateSheetAspectRatio();
 
   if (!imageMode) {
     const centered = fields.style.value === 'centered';
-    const rotate = centered ? 0 : -(fields.rotate.valueAsNumber || 0);
-    const count = centered ? 1 : 6;
+    const rotate = centered ? 0 : readFiniteNumber(fields.rotate, -45);
+    const marginRight = Math.max(0, readFiniteNumber(fields.marginRight, 150));
+    const marginBottom = Math.max(0, readFiniteNumber(fields.marginBottom, 150));
     const text = fields.text.value.trim() || 'CONFIDENTIAL';
     const color = fields.color.value || '#cc3333';
-    const size = fields.textSize.valueAsNumber || 30;
+    const fontSize = Math.max(1, readFiniteNumber(fields.textSize, 48));
 
     stamps.dataset.mode = 'text';
     stamps.toggleAttribute('data-centered', centered);
     delete stamps.dataset.pos;
 
+    const { width: stampW, height: stampH } = measureTextStampPts(text, fontSize);
+    const layout = computeLayoutJS({
+      style: centered ? 'centered' : 'tiled',
+      pageWidth: pdfPageSize.width,
+      pageHeight: pdfPageSize.height,
+      stampWidth: stampW,
+      stampHeight: stampH,
+      rotate,
+      marginRight,
+      marginBottom,
+    });
+
+    const sheetWidthPx = sheetEl?.clientWidth || (pdfPageSize.width >= pdfPageSize.height ? 290 : 220);
+    const pxScale = sheetWidthPx / pdfPageSize.width;
+    const effFontPx = Math.max(4, fontSize * layout.scale * pxScale);
+
     stamps.replaceChildren(
-      ...Array.from({ length: count }, () => {
-        const span = document.createElement('span');
-        span.textContent = text;
-        span.style.color = color;
-        span.style.opacity = opacity;
-        span.style.fontSize = `${Math.min(26, Math.max(8, size / 4))}px`;
-        span.style.rotate = `${rotate}deg`;
-        return span;
+      ...layout.stamps.map(coord => {
+        const div = document.createElement('div');
+        div.className = 'stamp-text-item';
+        div.textContent = text;
+        div.style.color = color;
+        div.style.opacity = opacity;
+        div.style.fontSize = `${effFontPx}px`;
+        div.style.left = `${(coord.x / pdfPageSize.width) * 100}%`;
+        div.style.top = `${((pdfPageSize.height - coord.y) / pdfPageSize.height) * 100}%`;
+        div.style.transform = `translate(-50%, -50%) rotate(${-rotate}deg)`;
+        return div;
       }),
     );
   } else {
@@ -171,9 +274,12 @@ function updateForm() {
   reveal.disabled = busy;
 }
 
-function setPdfSource(filePath) {
+function setPdfSource(filePath, pageWidth = null, pageHeight = null) {
   if (!filePath) return;
   sourcePdf = filePath;
+  if (typeof pageWidth === 'number' && pageWidth > 0 && typeof pageHeight === 'number' && pageHeight > 0) {
+    pdfPageSize = { width: pageWidth, height: pageHeight };
+  }
   const fileName = filePath.split(/[/\\]/).pop();
   selectedPdfName.textContent = fileName;
   selectedPdfName.title = filePath;
@@ -181,6 +287,7 @@ function setPdfSource(filePath) {
   pdfSelected.hidden = false;
   reveal.hidden = true;
   announce('');
+  updatePreview();
   updateForm();
 }
 
@@ -221,7 +328,7 @@ async function handleChoosePdf() {
   try {
     const res = await bridge.choosePdf();
     if (res?.path) {
-      setPdfSource(res.path);
+      setPdfSource(res.path, res.page_width, res.page_height);
     }
   } catch {
     announce('打开 PDF 文件失败，请重试。', true);
@@ -328,7 +435,7 @@ async function handleDroppedPdf(file) {
     if (file.path && bridge?.openPdfPath) {
       const res = await bridge.openPdfPath({ path: file.path });
       if (res?.path) {
-        setPdfSource(res.path);
+        setPdfSource(res.path, res.page_width, res.page_height);
         announce(`已载入：${file.name}`);
         return;
       }
@@ -337,7 +444,7 @@ async function handleDroppedPdf(file) {
     if (bridge?.dropPdfData) {
       const res = await bridge.dropPdfData({ name: file.name, data: base64Data });
       if (res?.path) {
-        setPdfSource(res.path);
+        setPdfSource(res.path, res.page_width, res.page_height);
         selectedPdfName.textContent = file.name;
         announce(`已载入：${file.name}`);
       }
@@ -498,7 +605,7 @@ form.addEventListener('submit', async event => {
 
   const imageMode = isImageMode();
   const pageRange = getPageRangeOption();
-  const opacity = (fields.opacity.valueAsNumber || 40) / 100;
+  const opacity = Math.max(0, Math.min(1, readFiniteNumber(fields.opacity, 40) / 100));
 
   const payload = imageMode
     ? {
@@ -506,17 +613,19 @@ form.addEventListener('submit', async event => {
         image_path: sourceImage,
         style: fields.imagePosition.value,
         opacity: opacity,
-        scale: (fields.imageScale.valueAsNumber || 35) / 100,
+        scale: readFiniteNumber(fields.imageScale, 35) / 100,
         scale_to_fit: fields.scaleToFit.checked,
         page_range: pageRange,
       }
     : {
         watermark_type: 'text',
         text: fields.text.value.trim(),
-        font_size: fields.textSize.valueAsNumber || 48,
+        font_size: readFiniteNumber(fields.textSize, 48),
         style: fields.style.value,
         opacity: opacity,
-        rotate: fields.style.value === 'centered' ? 0 : fields.rotate.valueAsNumber || -45,
+        rotate: fields.style.value === 'centered' ? 0 : readFiniteNumber(fields.rotate, -45),
+        margin_right: Math.max(0, readFiniteNumber(fields.marginRight, 150)),
+        margin_bottom: Math.max(0, readFiniteNumber(fields.marginBottom, 150)),
         color_hex: fields.color.value || '#cc3333',
         page_range: pageRange,
       };

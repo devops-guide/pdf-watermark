@@ -324,13 +324,14 @@ button:disabled { cursor: default; opacity: .45; box-shadow: none; }
 }
 .sheet-wrapper {
   width: 100%;
-  max-width: 230px;
+  max-width: 280px;
   display: flex;
   justify-content: center;
+  align-items: center;
 }
 .sheet {
   width: 100%;
-  aspect-ratio: .72;
+  aspect-ratio: 595 / 842;
   position: relative;
   overflow: hidden;
   border-radius: 4px;
@@ -348,23 +349,21 @@ button:disabled { cursor: default; opacity: .45; box-shadow: none; }
   box-sizing: border-box;
 }
 
-/* 文字模式预览 */
+/* 文字模式预览：与 PDF 坐标 1:1 对齐 */
 #stamps[data-mode="text"] {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  place-items: center;
-}
-#stamps[data-mode="text"][data-centered] {
-  grid-template-columns: 1fr;
-}
-#stamps span {
-  font-weight: 700;
-  text-align: center;
-  white-space: pre-line;
-  max-width: 95%;
+  inset: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  display: block;
+}
+#stamps .stamp-text-item {
+  position: absolute;
+  font-family: "STHeiti Light", "STHeiti", "PingFang SC", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-weight: 400;
+  text-align: center;
+  white-space: pre;
+  line-height: 1.25;
+  transform-origin: center center;
+  pointer-events: none;
+  user-select: none;
 }
 
 /* 印章/图片预览定位 */

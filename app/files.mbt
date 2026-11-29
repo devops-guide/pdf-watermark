@@ -8,6 +8,8 @@ struct OpenPathRequest {
 #derive(ToJson)
 pub(all) struct PathReply {
   path : String?
+  page_width : Double?
+  page_height : Double?
 }
 
 ///|
@@ -30,6 +32,8 @@ pub(all) struct DropDataReply {
   name : String
   path : String
   preview_data_url : String?
+  page_width : Double?
+  page_height : Double?
 }
 
 ///|
@@ -81,7 +85,8 @@ pub async fn FileSession::open_path(
     raise FileError::InvalidInput
   }
   self.source = Some(path)
-  { path: Some(path), }
+  let (page_width, page_height) = read_pdf_first_page_size(path)
+  { path: Some(path), page_width, page_height, }
 }
 
 ///|
@@ -165,7 +170,14 @@ pub async fn FileSession::drop_pdf_data(
   @fs.write_binary(target_path, bytes[:])
 
   self.source = Some(target_path)
-  { name: safe_name, path: target_path, preview_data_url: None, }
+  let (page_width, page_height) = read_pdf_first_page_size(target_path)
+  {
+    name: safe_name,
+    path: target_path,
+    preview_data_url: None,
+    page_width,
+    page_height,
+  }
 }
 
 ///|
@@ -205,7 +217,13 @@ pub async fn FileSession::drop_image_data(
     Some("data:\{mime};base64,\{raw_data}")
   }
 
-  { name: request.name, path: target_path, preview_data_url, }
+  {
+    name: request.name,
+    path: target_path,
+    preview_data_url,
+    page_width: None,
+    page_height: None,
+  }
 }
 
 ///|
@@ -281,11 +299,30 @@ pub async fn FileSession::handle_call(
     }
     "choosePdf" => {
       let path = self.choose_pdf_dialog()
-      let path_val = match path {
-        Some(p) => Json::string(p)
-        None => Json::null()
+      match path {
+        Some(p) => {
+          let (w, h) = read_pdf_first_page_size(p)
+          let w_json = match w {
+            Some(v) => Json::number(v)
+            None => Json::null()
+          }
+          let h_json = match h {
+            Some(v) => Json::number(v)
+            None => Json::null()
+          }
+          {
+            "path": Json::string(p),
+            "page_width": w_json,
+            "page_height": h_json,
+          }
+        }
+        None =>
+          {
+            "path": Json::null(),
+            "page_width": Json::null(),
+            "page_height": Json::null(),
+          }
       }
-      { "path": path_val }
     }
     "chooseImage" => {
       let reply = self.choose_image_dialog()

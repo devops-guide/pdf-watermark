@@ -1,4 +1,13 @@
 ///|
+fn parse_cli_double(s : String, fallback : Double) -> Double {
+  let json = @json.parse(s) catch { _ => return fallback }
+  match json {
+    Number(v, ..) => v
+    _ => fallback
+  }
+}
+
+///|
 async fn main {
   let args = @env.args()
   if args.length() >= 3 && !args[1].has_prefix("-") {
@@ -9,10 +18,47 @@ async fn main {
       .basename()
       .strip_suffix(path.extname())
       .unwrap_or(path.basename())
-    let destination = if args.length() >= 4 {
-      args[3]
+    let mut destination = (path.dirname() / @path.Path("\{name}-watermark.pdf")).to_string()
+    let mut flag_start = 3
+    if args.length() >= 4 && !args[3].has_prefix("-") {
+      destination = args[3]
+      flag_start = 4
+    }
+    let mut style = "centered"
+    let mut rotate = -45.0
+    let mut has_rotate = false
+    let mut font_size = 48.0
+    let mut opacity = 0.4
+    let mut color_hex = "#cc3333"
+    let mut margin_right = 150.0
+    let mut margin_bottom = 150.0
+    let mut page_range = "all"
+    let mut i = flag_start
+    while i + 1 < args.length() {
+      match args[i] {
+        "--style" => style = args[i + 1]
+        "--rotate" => {
+          rotate = parse_cli_double(args[i + 1], rotate)
+          has_rotate = true
+        }
+        "--font-size" => font_size = parse_cli_double(args[i + 1], font_size)
+        "--opacity" => opacity = parse_cli_double(args[i + 1], opacity)
+        "--color" => color_hex = args[i + 1]
+        "--margin-right" =>
+          margin_right = parse_cli_double(args[i + 1], margin_right)
+        "--margin-bottom" =>
+          margin_bottom = parse_cli_double(args[i + 1], margin_bottom)
+        "--page-range" => page_range = args[i + 1]
+        _ => ()
+      }
+      i += 2
+    }
+    let eff_rotate = if has_rotate {
+      rotate
+    } else if style == "centered" {
+      0.0
     } else {
-      (path.dirname() / @path.Path("\{name}-watermark.pdf")).to_string()
+      -45.0
     }
     let is_img = text.has_suffix(".png") ||
       text.has_suffix(".PNG") ||
@@ -34,12 +80,14 @@ async fn main {
       } else {
         None
       },
-      font_size: Some(48.0),
-      style: Some("centered"),
-      opacity: Some(0.4),
-      rotate: Some(0.0),
-      page_range: Some("all"),
-      color_hex: Some("#cc3333"),
+      font_size: Some(font_size),
+      style: Some(style),
+      opacity: Some(opacity),
+      rotate: Some(eff_rotate),
+      page_range: Some(page_range),
+      color_hex: Some(color_hex),
+      margin_right: Some(margin_right),
+      margin_bottom: Some(margin_bottom),
       scale: Some(0.5),
       scale_to_fit: Some(false),
     }
@@ -99,7 +147,24 @@ async fn main {
     None =>
       if args.length() == 2 && !args[1].has_prefix("-") && @fs.exists(args[1]) {
         let abs = @fs.realpath(args[1])
-        Some("window.__app?.setPdfSource('" + abs + "')")
+        let (pw, ph) = read_pdf_first_page_size(abs)
+        let w_arg = match pw {
+          Some(v) => v.to_string()
+          None => "null"
+        }
+        let h_arg = match ph {
+          Some(v) => v.to_string()
+          None => "null"
+        }
+        Some(
+          "window.__app?.setPdfSource('" +
+          abs +
+          "', " +
+          w_arg +
+          ", " +
+          h_arg +
+          ")",
+        )
       } else {
         None
       }

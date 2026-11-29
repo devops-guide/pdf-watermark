@@ -15,7 +15,7 @@ cd "$ROOT_DIR"
 
 APP_NAME="PDF Watermark"
 BUNDLE_ID="com.devops-guide.pdf-watermark"
-VERSION="1.2.0"
+VERSION="1.2.1"
 DIST_DIR="$ROOT_DIR/dist"
 APP_DIR="$DIST_DIR/$APP_NAME.app"
 ZIP_PATH="$DIST_DIR/$APP_NAME.app.zip"
